@@ -1,7 +1,7 @@
 bl_info = {
     "name": "hw_globalParameters",
     "author": "Hal Wayland",
-    "version": (0, 1, 0),
+    "version": (0, 4, 0),
     "blender": (5, 1, 0),
     "location": "3D Viewport > Sidebar > Project Params",
     "description": "Fusion-style project-level named parameters with driver-based binding",
@@ -14,7 +14,7 @@ import math
 import re
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup, UIList
 
 
@@ -97,11 +97,6 @@ class ProjectParameterItem(PropertyGroup):
     description: StringProperty(
         name="Description",
         default="",
-    )
-    enabled: BoolProperty(
-        name="Enabled",
-        default=True,
-        update=lambda self, ctx: _on_param_changed(ctx),
     )
     error: StringProperty(
         name="Error",
@@ -199,37 +194,33 @@ def evaluate_all_parameters(scene):
     params = scene.project_parameters
     known = {}
     for p in params:
-        if p.enabled and _validate_parameter_name(p.name):
+        if _validate_parameter_name(p.name):
             known[p.name] = None
 
     resolved = set()
     for p in params:
-        if p.enabled and _validate_parameter_name(p.name):
+        if _validate_parameter_name(p.name):
             if not p.expression.strip():
                 known[p.name] = p.value
                 resolved.add(p.name)
                 p.evaluated_value = p.value
                 p.error = ""
         else:
-            if not p.enabled:
-                p.evaluated_value = 0.0
-                p.error = ""
-            elif not _validate_parameter_name(p.name):
-                p.evaluated_value = 0.0
-                p.error = "Invalid name"
+            p.evaluated_value = 0.0
+            p.error = "Invalid name"
 
     evaluator = SafeExpressionEvaluator(known)
     for p in params:
-        if p.enabled and _validate_parameter_name(p.name) and p.expression.strip():
+        if _validate_parameter_name(p.name) and p.expression.strip():
             if p.name not in resolved:
                 p.evaluated_value = 0.0
-                p.error = "Unresolved (may depend on missing/disabled/cyclic parameter)"
+                p.error = "Unresolved (may depend on missing/cyclic parameter)"
 
     changed = True
     while changed:
         changed = False
         for p in params:
-            if not p.enabled or not _validate_parameter_name(p.name) or not p.expression.strip():
+            if not _validate_parameter_name(p.name) or not p.expression.strip():
                 continue
             if p.name in resolved:
                 continue
@@ -251,7 +242,7 @@ def evaluate_all_parameters(scene):
 def _mirror_to_scene(scene):
     managed = set()
     for p in scene.project_parameters:
-        if p.enabled and not p.error and _validate_parameter_name(p.name):
+        if not p.error and _validate_parameter_name(p.name):
             key = f"{PARAM_PREFIX}{p.name}"
             scene[key] = p.evaluated_value
             managed.add(key)
@@ -270,8 +261,6 @@ class PROJECTPARAMS_UL_parameters(UIList):
             row.label(text=f"{item.evaluated_value:.4g}")
             if item.error:
                 row.label(text="", icon="ERROR")
-            else:
-                row.label(text="", icon="CHECKBOX_HLT" if item.enabled else "CHECKBOX_DEHLT")
         elif self.layout_type == "GRID":
             layout.alignment = "CENTER"
             layout.label(text=item.name)
@@ -299,7 +288,6 @@ class PROJECTPARAMS_PT_panel(Panel):
         row.operator("project_params.remove_parameter", text="Remove", icon="REMOVE")
         row.operator("project_params.refresh", text="Refresh", icon="FILE_REFRESH")
 
-        layout.prop(scene, "project_parameters_index", text="")
         layout.template_list(
             "PROJECTPARAMS_UL_parameters",
             "",
@@ -321,36 +309,15 @@ class PROJECTPARAMS_PT_panel(Panel):
             row.enabled = False
             box.prop(item, "unit")
             box.prop(item, "description")
-            box.prop(item, "enabled")
             if item.error:
                 box.label(text=f"Error: {item.error}", icon="ERROR")
 
             box = layout.box()
-            box.label(text="Driver Setup", icon="DRIVER")
-            box.label(text=f'Data Path: ["{PARAM_PREFIX}{item.name}"]')
-            box.label(text="ID Type: Scene")
-            box.label(text="ID: current scene")
-            box.label(text="Expression: p")
-            box.separator()
-            op = box.operator("project_params.copy_driver_setup", text="Copy Driver Setup")
-            op.param_name = item.name
-
-            box = layout.box()
-            box.label(text="Bind to Active Object", icon="OBJECT_DATA")
             col = box.column(align=True)
-            col.operator("project_params.bind_location_x", text="Bind to Location X")
-            col.operator("project_params.bind_location_y", text="Bind to Location Y")
-            col.operator("project_params.bind_location_z", text="Bind to Location Z")
-            col.separator()
-            col.operator("project_params.bind_scale_x", text="Bind to Scale X")
-            col.operator("project_params.bind_scale_y", text="Bind to Scale Y")
-            col.operator("project_params.bind_scale_z", text="Bind to Scale Z")
-            col.separator()
-            col.operator("project_params.bind_rotation_x", text="Bind to Rotation X")
-            col.operator("project_params.bind_rotation_y", text="Bind to Rotation Y")
-            col.operator("project_params.bind_rotation_z", text="Bind to Rotation Z")
-            col.separator()
-            col.operator("project_params.add_driven_shader_node", text="Add Driven Shader Value Node")
+            col.scale_y = 0.85
+            col.label(text="Right-click the 'Base Value' or 'Evaluated'")
+            col.label(text="field and pick 'Copy as New Driver', then")
+            col.label(text="paste the driver into values across Blender.")
 
 
 class PROJECTPARAMS_OT_add_parameter(Operator):
@@ -408,216 +375,7 @@ class PROJECTPARAMS_OT_refresh(Operator):
         return {"FINISHED"}
 
 
-class PROJECTPARAMS_OT_bind_location_x(Operator):
-    bl_idname = "project_params.bind_location_x"
-    bl_label = "Bind Location X"
-    bl_options = {"REGISTER", "UNDO"}
 
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "location", 0)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_location_y(Operator):
-    bl_idname = "project_params.bind_location_y"
-    bl_label = "Bind Location Y"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "location", 1)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_location_z(Operator):
-    bl_idname = "project_params.bind_location_z"
-    bl_label = "Bind Location Z"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "location", 2)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_scale_x(Operator):
-    bl_idname = "project_params.bind_scale_x"
-    bl_label = "Bind Scale X"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "scale", 0)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_scale_y(Operator):
-    bl_idname = "project_params.bind_scale_y"
-    bl_label = "Bind Scale Y"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "scale", 1)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_scale_z(Operator):
-    bl_idname = "project_params.bind_scale_z"
-    bl_label = "Bind Scale Z"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "scale", 2)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_rotation_x(Operator):
-    bl_idname = "project_params.bind_rotation_x"
-    bl_label = "Bind Rotation X"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "rotation_euler", 0)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_rotation_y(Operator):
-    bl_idname = "project_params.bind_rotation_y"
-    bl_label = "Bind Rotation Y"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "rotation_euler", 1)
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_bind_rotation_z(Operator):
-    bl_idname = "project_params.bind_rotation_z"
-    bl_label = "Bind Rotation Z"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return context.object is not None
-
-    def execute(self, context):
-        _bind_transform(context, "rotation_euler", 2)
-        return {"FINISHED"}
-
-
-def _bind_transform(context, data_path, index):
-    scene = context.scene
-    params = scene.project_parameters
-    idx = scene.project_parameters_index
-    if not (0 <= idx < len(params)):
-        return
-    item = params[idx]
-    if not _validate_parameter_name(item.name):
-        return
-    obj = context.object
-    driver_path = f'["{PARAM_PREFIX}{item.name}"]'
-    fcurve = obj.driver_add(data_path, index)
-    driver = fcurve.driver
-    driver.type = "SCRIPTED"
-    driver.expression = "p"
-    var = driver.variables.new()
-    var.name = "p"
-    var.type = "SINGLE_PROP"
-    target = var.targets[0]
-    target.id_type = "SCENE"
-    target.id = scene
-    target.data_path = driver_path
-
-
-class PROJECTPARAMS_OT_add_driven_shader_node(Operator):
-    bl_idname = "project_params.add_driven_shader_node"
-    bl_label = "Add Driven Shader Value Node"
-    bl_description = "Add a driven Value node to the active material"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        obj = context.object
-        return obj and obj.active_material
-
-    def execute(self, context):
-        scene = context.scene
-        params = scene.project_parameters
-        idx = scene.project_parameters_index
-        if not (0 <= idx < len(params)):
-            return {"CANCELLED"}
-        item = params[idx]
-        if not _validate_parameter_name(item.name):
-            return {"CANCELLED"}
-
-        mat = context.object.active_material
-        if mat.node_tree is None:
-            mat.use_nodes = True
-
-        node = mat.node_tree.nodes.new("ShaderNodeValue")
-        node.name = f"PP_{item.name}"
-        node.label = item.name
-
-        driver_path = f'["{PARAM_PREFIX}{item.name}"]'
-        fcurve = node.outputs[0].driver_add("default_value")
-        driver = fcurve.driver
-        driver.type = "SCRIPTED"
-        driver.expression = "p"
-        var = driver.variables.new()
-        var.name = "p"
-        var.type = "SINGLE_PROP"
-        target = var.targets[0]
-        target.id_type = "SCENE"
-        target.id = scene
-        target.data_path = driver_path
-
-        node.location = (0, 0)
-        self.report({"INFO"}, f"Added driven Value node '{item.name}' to {mat.name}")
-        return {"FINISHED"}
-
-
-class PROJECTPARAMS_OT_copy_driver_setup(Operator):
-    bl_idname = "project_params.copy_driver_setup"
-    bl_label = "Copy Driver Setup"
-    bl_description = "Copy the driver data path to the clipboard for manual driver setup"
-    bl_options = {"REGISTER", "INTERNAL"}
-
-    param_name: StringProperty(options={"HIDDEN"})
-
-    def execute(self, context):
-        data_path = f'["{PARAM_PREFIX}{self.param_name}"]'
-        context.window_manager.clipboard = data_path
-        self.report({"INFO"}, f"Copied {data_path} to clipboard")
-        return {"FINISHED"}
 
 
 CLASSES = (
@@ -628,17 +386,6 @@ CLASSES = (
     PROJECTPARAMS_OT_add_parameter,
     PROJECTPARAMS_OT_remove_parameter,
     PROJECTPARAMS_OT_refresh,
-    PROJECTPARAMS_OT_copy_driver_setup,
-    PROJECTPARAMS_OT_bind_location_x,
-    PROJECTPARAMS_OT_bind_location_y,
-    PROJECTPARAMS_OT_bind_location_z,
-    PROJECTPARAMS_OT_bind_scale_x,
-    PROJECTPARAMS_OT_bind_scale_y,
-    PROJECTPARAMS_OT_bind_scale_z,
-    PROJECTPARAMS_OT_bind_rotation_x,
-    PROJECTPARAMS_OT_bind_rotation_y,
-    PROJECTPARAMS_OT_bind_rotation_z,
-    PROJECTPARAMS_OT_add_driven_shader_node,
 )
 
 

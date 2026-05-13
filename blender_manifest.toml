@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "hw_global_parameters"
-version = "0.1.0"
+version = "0.4.0"
 name = "hw_globalParameters"
 tagline = "Fusion-style project-level named parameters with driver-based binding"
 maintainer = "Hal Wayland"
