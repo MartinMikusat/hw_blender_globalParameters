@@ -331,6 +331,9 @@ class PROJECTPARAMS_PT_panel(Panel):
             box.label(text="ID Type: Scene")
             box.label(text="ID: current scene")
             box.label(text="Expression: p")
+            box.separator()
+            op = box.operator("project_params.copy_driver_setup", text="Copy Driver Setup")
+            op.param_name = item.name
 
             box = layout.box()
             box.label(text="Bind to Active Object", icon="OBJECT_DATA")
@@ -602,6 +605,21 @@ class PROJECTPARAMS_OT_add_driven_shader_node(Operator):
         return {"FINISHED"}
 
 
+class PROJECTPARAMS_OT_copy_driver_setup(Operator):
+    bl_idname = "project_params.copy_driver_setup"
+    bl_label = "Copy Driver Setup"
+    bl_description = "Copy the driver data path to the clipboard for manual driver setup"
+    bl_options = {"REGISTER", "INTERNAL"}
+
+    param_name: StringProperty(options={"HIDDEN"})
+
+    def execute(self, context):
+        data_path = f'["{PARAM_PREFIX}{self.param_name}"]'
+        context.window_manager.clipboard = data_path
+        self.report({"INFO"}, f"Copied {data_path} to clipboard")
+        return {"FINISHED"}
+
+
 CLASSES = (
     ProjectParameterItem,
     ProjectParameterSettings,
@@ -610,6 +628,7 @@ CLASSES = (
     PROJECTPARAMS_OT_add_parameter,
     PROJECTPARAMS_OT_remove_parameter,
     PROJECTPARAMS_OT_refresh,
+    PROJECTPARAMS_OT_copy_driver_setup,
     PROJECTPARAMS_OT_bind_location_x,
     PROJECTPARAMS_OT_bind_location_y,
     PROJECTPARAMS_OT_bind_location_z,
