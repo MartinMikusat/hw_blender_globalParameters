@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "hw_global_parameters"
+version = "0.1.0"
+name = "hw_globalParameters"
+tagline = "Fusion-style project-level named parameters with driver-based binding"
+maintainer = "Hal Wayland"
+type = "add-on"
+
+blender_version_min = "5.1.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+tags = ["3D View"]
